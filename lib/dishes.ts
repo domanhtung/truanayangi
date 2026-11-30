@@ -6,9 +6,22 @@ import type { Dish } from "@/lib/dish-types";
 export type { Dish };
 
 type DishesResponse = { dishes: Dish[] };
+export type DishPageResult = {
+  dishes: Dish[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
 type SaveResponse = { dish: Dish };
 type DeleteResponse = { removedCount: number };
 type ErrorResponse = { error?: string };
+
+export type FetchDishesPageOptions = {
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  category?: string;
+};
 
 type StoreSnapshot = {
   dishes: Dish[];
@@ -74,6 +87,29 @@ export async function fetchDishes(): Promise<Dish[]> {
     throw new Error("Invalid dish list");
   }
   return data.dishes;
+}
+
+export async function fetchDishesPage(options: FetchDishesPageOptions = {}): Promise<DishPageResult> {
+  const params = new URLSearchParams();
+  params.set("page", String(options.page ?? 1));
+  params.set("pageSize", String(options.pageSize ?? 10));
+  if (options.q?.trim()) params.set("q", options.q.trim());
+  if (options.category?.trim()) params.set("category", options.category.trim());
+
+  const response = await fetch(`/api/dishes?${params.toString()}`, { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(await readError(response, "Không thể tải danh sách món ăn."));
+  }
+  const data = (await response.json()) as Partial<DishPageResult>;
+  if (!Array.isArray(data.dishes) || typeof data.total !== "number") {
+    throw new Error("Invalid dish page");
+  }
+  return {
+    dishes: data.dishes,
+    total: data.total,
+    page: typeof data.page === "number" ? data.page : options.page ?? 1,
+    pageSize: typeof data.pageSize === "number" ? data.pageSize : options.pageSize ?? 10,
+  };
 }
 
 export async function saveDishToServer(dish: Dish): Promise<Dish> {

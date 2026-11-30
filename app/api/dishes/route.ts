@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import type { Dish, SemiFinishedProduct } from "@/lib/dish-types";
-import { deleteDishesByIds, listDishes, upsertDish } from "@/lib/dish-store";
+import { deleteDishesByIds, listDishes, listDishesPage, upsertDish } from "@/lib/dish-store";
 
 function isSemiFinishedList(value: unknown): value is SemiFinishedProduct[] {
   if (value === undefined) return true;
@@ -32,8 +32,23 @@ function isDish(value: unknown): value is Dish {
   );
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const url = new URL(request.url);
+    const pageParam = url.searchParams.get("page");
+
+    if (pageParam !== null) {
+      const page = Number(pageParam);
+      const pageSize = Number(url.searchParams.get("pageSize") ?? 10);
+      const result = await listDishesPage({
+        page: Number.isFinite(page) ? page : 1,
+        pageSize: Number.isFinite(pageSize) ? pageSize : 10,
+        query: url.searchParams.get("q") ?? "",
+        category: url.searchParams.get("category") ?? "",
+      });
+      return NextResponse.json(result);
+    }
+
     const dishes = await listDishes();
     return NextResponse.json({ dishes });
   } catch (error) {

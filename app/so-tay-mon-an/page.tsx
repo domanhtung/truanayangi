@@ -1,11 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRef, useState, type FormEvent } from "react";
-import { BookOpen, ChefHat, ChevronDown, Clock, Plus, Search, Trash2, Users } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { BookOpen, ChefHat, ChevronDown, ChevronLeft, ChevronRight, Clock, Plus, Search, Trash2, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { deleteDishesFromServer, fetchDishes, saveDishToServer, useDishes, type Dish } from "@/lib/dishes";
+import { deleteDishesFromServer, fetchDishes, fetchDishesPage, saveDishToServer, useDishes, type Dish } from "@/lib/dishes";
 import type { InstructionsEditorHandle } from "@/app/instructions-editor";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { IngredientCalculator, IngredientEditor, emptyIngredient } from "@/app/ingredients";
@@ -23,13 +23,10 @@ const categories = [
 ];
 
 const previousBaseServings = 4;
+const PAGE_SIZE = 10;
 
 function recipeServings(dish: Dish) {
   return dish.baseServings ?? previousBaseServings;
-}
-
-function normalize(value: string) {
-  return value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/g, "d");
 }
 
 const field = "w-full rounded-lg border border-[#dedfd6] bg-[#fdfdf9] px-3 py-2.5 text-sm text-[#26362b] placeholder:text-[#6d776d] focus:border-[#55745b] focus:outline-none focus:ring-2 focus:ring-[#55745b]/25";
@@ -41,7 +38,13 @@ function focusCancel(button: HTMLButtonElement | null) {
 }
 
 export default function RecipeNotebook() {
-  const { dishes, storageError, loading, refresh } = useDishes();
+  const { refresh } = useDishes();
+  const [dishes, setDishes] = useState<Dish[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [storageError, setStorageError] = useState(false);
+  const [listVersion, setListVersion] = useState(0);
   const [editing, setEditing] = useState<Dish | null>(null);
   const [formRevision, setFormRevision] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -50,6 +53,7 @@ export default function RecipeNotebook() {
   const [ingredientRows, setIngredientRows] = useState(() => [emptyIngredient()]);
   const [semiFinishedItems, setSemiFinishedItems] = useState<SemiFinishedItem[]>([]);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [category, setCategory] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pendingDeletion, setPendingDeletion] = useState<Dish[]>([]);
@@ -59,14 +63,65 @@ export default function RecipeNotebook() {
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
 
-  const filterCategories = [...new Set([...categories, ...dishes.map((dish) => dish.category), category].filter(Boolean))];
-  const searchTerm = normalize(query.trim());
-  const visibleDishes = dishes.filter((dish) =>
-    (!category || dish.category === category) && normalize(dish.name).includes(searchTerm),
-  );
-
+  const filterCategories = [...new Set([...categories, category].filter(Boolean))];
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const visibleDishes = dishes;
   const selectedDishes = visibleDishes.filter((dish) => selectedIds.includes(dish.id));
   const allVisibleSelected = visibleDishes.length > 0 && selectedDishes.length === visibleDishes.length;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    setPage(1);
+    setSelectedIds([]);
+  }, [debouncedQuery, category]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadPage() {
+      setLoading(true);
+      try {
+        const result = await fetchDishesPage({
+          page,
+          pageSize: PAGE_SIZE,
+          q: debouncedQuery,
+          category,
+        });
+        if (cancelled) return;
+
+        const nextTotalPages = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
+        if (page > nextTotalPages) {
+          setPage(nextTotalPages);
+          return;
+        }
+
+        setDishes(result.dishes);
+        setTotal(result.total);
+        setStorageError(false);
+      } catch {
+        if (!cancelled) {
+          setDishes([]);
+          setTotal(0);
+          setStorageError(true);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    void loadPage();
+    return () => {
+      cancelled = true;
+    };
+  }, [page, debouncedQuery, category, listVersion]);
+
+  function reloadList() {
+    setListVersion((version) => version + 1);
+  }
 
   function toggleSelection(id: string, checked: boolean) {
     setSelectedIds((current) => checked ? [...current, id] : current.filter((selected) => selected !== id));
@@ -96,6 +151,7 @@ export default function RecipeNotebook() {
     try {
       const removedCount = await deleteDishesFromServer(ids);
       await refresh();
+      reloadList();
       setSelectedIds((current) => current.filter((id) => !idSet.has(id)));
       if (editing && idSet.has(editing.id)) changeForm(null);
       setDeleteFeedback({ text: removedCount ? `Đã xóa ${removedCount} món.` : "Các món đã chọn đã được xóa." });
@@ -198,6 +254,10 @@ export default function RecipeNotebook() {
       }
       await saveDishToServer(dish);
       await refresh();
+      setPage(1);
+      setQuery("");
+      setCategory("");
+      reloadList();
     } catch {
       setFeedback({ text: "Không thể lưu món ăn. Hãy thử lại sau.", error: true });
       return;
@@ -209,8 +269,6 @@ export default function RecipeNotebook() {
     setEditing(null);
     setIngredientRows([emptyIngredient()]);
     setSemiFinishedItems([]);
-    setQuery("");
-    setCategory("");
     setSelectedIds([]);
     setFeedback({ text: wasEditing ? "Đã cập nhật món ăn." : "Đã lưu món ăn." });
   }
@@ -302,21 +360,15 @@ export default function RecipeNotebook() {
         <section aria-labelledby="list-title" className="grid min-w-0 gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="list-title" ref={listTitle} tabIndex={-1} className="font-serif text-3xl tracking-tight">Món đã lưu</h2>
-            <span className="rounded-full bg-[#e6ecde] px-3 py-1 text-sm font-medium text-[#34513d]">{dishes.length} món</span>
+            <span className="rounded-full bg-[#e6ecde] px-3 py-1 text-sm font-medium text-[#34513d]">{total} món</span>
           </div>
           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
             <label className="relative">
               <span className="sr-only">Tìm theo tên món</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5c695e]" aria-hidden="true" />
-              <input type="search" className={field + " pl-9"} placeholder="Tìm theo tên món" value={query} onChange={(event) => {
-                setQuery(event.target.value);
-                setSelectedIds([]);
-              }} />
+              <input type="search" className={field + " pl-9"} placeholder="Tìm theo tên món" value={query} onChange={(event) => setQuery(event.target.value)} />
             </label>
-            <select aria-label="Lọc theo cách chế biến" className={field} value={category} onChange={(event) => {
-              setCategory(event.target.value);
-              setSelectedIds([]);
-            }}>
+            <select aria-label="Lọc theo cách chế biến" className={field} value={category} onChange={(event) => setCategory(event.target.value)}>
               <option value="">Mọi cách chế biến</option>
               {filterCategories.map((item) => <option key={item}>{item}</option>)}
             </select>
@@ -354,8 +406,8 @@ export default function RecipeNotebook() {
               <span className="grid size-14 place-items-center rounded-full bg-[#e8eee1] text-[#34513d]">
                 <ChefHat className="size-7" aria-hidden="true" />
               </span>
-              <h3 className="font-semibold">{dishes.length ? "Không tìm thấy món phù hợp" : "Chưa có món ăn nào"}</h3>
-              <p className="max-w-xs text-sm text-[#5c695e]">{dishes.length ? "Thử đổi từ khóa hoặc chọn cách chế biến khác." : "Điền biểu mẫu để lưu món ăn đầu tiên."}</p>
+              <h3 className="font-semibold">{total || debouncedQuery || category ? "Không tìm thấy món phù hợp" : "Chưa có món ăn nào"}</h3>
+              <p className="max-w-xs text-sm text-[#5c695e]">{total || debouncedQuery || category ? "Thử đổi từ khóa hoặc chọn cách chế biến khác." : "Điền biểu mẫu để lưu món ăn đầu tiên."}</p>
             </div>
           ) : (
             <ul className="grid gap-3">
@@ -422,6 +474,39 @@ export default function RecipeNotebook() {
               ))}
             </ul>
           )}
+
+          {total > PAGE_SIZE && (
+            <nav aria-label="Phân trang món đã lưu" className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-[#5c695e]">
+                Trang {page} / {totalPages}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={page <= 1 || loading}
+                  onClick={() => {
+                    setSelectedIds([]);
+                    setPage((current) => Math.max(1, current - 1));
+                  }}
+                >
+                  <ChevronLeft aria-hidden="true" /> Trước
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={page >= totalPages || loading}
+                  onClick={() => {
+                    setSelectedIds([]);
+                    setPage((current) => Math.min(totalPages, current + 1));
+                  }}
+                >
+                  Sau <ChevronRight aria-hidden="true" />
+                </Button>
+              </div>
+            </nav>
+          )}
+
           <p className="text-xs text-[#5c695e]">Món ăn được lưu trên cơ sở dữ liệu Neon.</p>
         </section>
       </main>

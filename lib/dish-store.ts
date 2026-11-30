@@ -53,6 +53,116 @@ export async function listDishes(): Promise<Dish[]> {
   return rows.map(toDish);
 }
 
+export type DishPageQuery = {
+  page?: number;
+  pageSize?: number;
+  query?: string;
+  category?: string;
+};
+
+export type DishPage = {
+  dishes: Dish[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
+export async function listDishesPage({
+  page = 1,
+  pageSize = 10,
+  query = "",
+  category = "",
+}: DishPageQuery = {}): Promise<DishPage> {
+  await ensureDishSchema();
+  const sql = getSql();
+  const safePageSize = Math.min(50, Math.max(1, Math.trunc(pageSize) || 10));
+  const safePage = Math.max(1, Math.trunc(page) || 1);
+  const offset = (safePage - 1) * safePageSize;
+  const nameQuery = query.trim();
+  const categoryFilter = category.trim();
+  const namePattern = nameQuery ? `%${nameQuery}%` : null;
+
+  let total = 0;
+  let rows: DishRow[] = [];
+
+  if (namePattern && categoryFilter) {
+    const countRows = await sql`
+      SELECT COUNT(*)::int AS count
+      FROM dishes
+      WHERE category = ${categoryFilter}
+        AND name ILIKE ${namePattern}
+    ` as { count: number }[];
+    total = countRows[0]?.count ?? 0;
+    rows = await sql`
+      SELECT
+        id, name, category, ingredients, previous_ingredients, semi_finished,
+        instructions, minutes, servings, base_servings, notes
+      FROM dishes
+      WHERE category = ${categoryFilter}
+        AND name ILIKE ${namePattern}
+      ORDER BY created_at DESC
+      LIMIT ${safePageSize}
+      OFFSET ${offset}
+    ` as DishRow[];
+  } else if (namePattern) {
+    const countRows = await sql`
+      SELECT COUNT(*)::int AS count
+      FROM dishes
+      WHERE name ILIKE ${namePattern}
+    ` as { count: number }[];
+    total = countRows[0]?.count ?? 0;
+    rows = await sql`
+      SELECT
+        id, name, category, ingredients, previous_ingredients, semi_finished,
+        instructions, minutes, servings, base_servings, notes
+      FROM dishes
+      WHERE name ILIKE ${namePattern}
+      ORDER BY created_at DESC
+      LIMIT ${safePageSize}
+      OFFSET ${offset}
+    ` as DishRow[];
+  } else if (categoryFilter) {
+    const countRows = await sql`
+      SELECT COUNT(*)::int AS count
+      FROM dishes
+      WHERE category = ${categoryFilter}
+    ` as { count: number }[];
+    total = countRows[0]?.count ?? 0;
+    rows = await sql`
+      SELECT
+        id, name, category, ingredients, previous_ingredients, semi_finished,
+        instructions, minutes, servings, base_servings, notes
+      FROM dishes
+      WHERE category = ${categoryFilter}
+      ORDER BY created_at DESC
+      LIMIT ${safePageSize}
+      OFFSET ${offset}
+    ` as DishRow[];
+  } else {
+    const countRows = await sql`
+      SELECT COUNT(*)::int AS count
+      FROM dishes
+    ` as { count: number }[];
+    total = countRows[0]?.count ?? 0;
+    rows = await sql`
+      SELECT
+        id, name, category, ingredients, previous_ingredients, semi_finished,
+        instructions, minutes, servings, base_servings, notes
+      FROM dishes
+      ORDER BY created_at DESC
+      LIMIT ${safePageSize}
+      OFFSET ${offset}
+    ` as DishRow[];
+  }
+
+  return {
+    dishes: rows.map(toDish),
+    total,
+    page: safePage,
+    pageSize: safePageSize,
+  };
+}
+
 export async function upsertDish(dish: Dish): Promise<Dish> {
   await ensureDishSchema();
   const sql = getSql();
