@@ -30,9 +30,19 @@ function asDocument(content?: InstructionsContent): JSONContent | undefined {
 export function InstructionsEditor({
   initialContent,
   ref,
+  label = "Cách làm *",
+  labelId = "instructions-label",
+  placeholder = "Ghi các bước sơ chế và nấu món ăn",
+  required = true,
+  compact = false,
 }: {
   initialContent?: InstructionsContent;
-  ref: Ref<InstructionsEditorHandle>;
+  ref?: Ref<InstructionsEditorHandle>;
+  label?: string;
+  labelId?: string;
+  placeholder?: string;
+  required?: boolean;
+  compact?: boolean;
 }) {
   const editor = useEditor({
     extensions,
@@ -40,12 +50,12 @@ export function InstructionsEditor({
     immediatelyRender: false,
     editorProps: {
       attributes: {
-        class: "recipe-instructions min-h-36 px-3 py-3 outline-none",
+        class: `recipe-instructions px-3 py-3 outline-none ${compact ? "min-h-28" : "min-h-36"}`,
         role: "textbox",
         "aria-multiline": "true",
-        "aria-required": "true",
-        "aria-labelledby": "instructions-label",
-        "data-placeholder": "Ghi các bước sơ chế và nấu món ăn",
+        "aria-required": required ? "true" : "false",
+        "aria-labelledby": labelId,
+        "data-placeholder": placeholder,
       },
     },
   });
@@ -83,19 +93,19 @@ export function InstructionsEditor({
 
   return (
     <div className="grid min-w-0 gap-2">
-      <p id="instructions-label" className="text-sm font-medium">Cách làm *</p>
+      <p id={labelId} className={compact ? "text-xs font-medium text-[#4d5d50]" : "text-sm font-medium"}>{label}</p>
       <div className="overflow-hidden rounded-lg border border-[#dedfd6] bg-[#fdfdf9] focus-within:border-[#55745b] focus-within:ring-2 focus-within:ring-[#55745b]/25">
         <div role="group" aria-label="Định dạng cách làm" className="flex flex-wrap gap-1 border-b border-[#dedfd6] bg-[#edf0e7] p-1.5">
-          {tools.map(({ label, Icon, active, disabled, run }) => (
+          {tools.map(({ label: toolLabel, Icon, active, disabled, run }) => (
             <Button
-              key={label}
+              key={toolLabel}
               type="button"
               variant="ghost"
               size="icon"
               className="size-8 text-[#34513d] hover:bg-[#dee8d8] aria-pressed:bg-[#d4e3cf]"
-              aria-label={label}
+              aria-label={toolLabel}
               aria-pressed={active}
-              title={label}
+              title={toolLabel}
               disabled={!editor || disabled}
               onMouseDown={(event) => event.preventDefault()}
               onClick={run}

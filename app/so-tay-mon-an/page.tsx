@@ -9,6 +9,7 @@ import { deleteDishesFromServer, fetchDishes, saveDishToServer, useDishes, type 
 import type { InstructionsEditorHandle } from "@/app/instructions-editor";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { IngredientCalculator, IngredientEditor, emptyIngredient } from "@/app/ingredients";
+import { SemiFinishedEditor, SemiFinishedViewer, instructionsHaveText, type SemiFinishedItem } from "@/app/semi-finished";
 
 const InstructionsEditor = dynamic(() => import("@/app/instructions-editor").then((module) => module.InstructionsEditor), {
   ssr: false,
@@ -47,6 +48,7 @@ export default function RecipeNotebook() {
   const [deleting, setDeleting] = useState(false);
   const instructionsEditor = useRef<InstructionsEditorHandle>(null);
   const [ingredientRows, setIngredientRows] = useState(() => [emptyIngredient()]);
+  const [semiFinishedItems, setSemiFinishedItems] = useState<SemiFinishedItem[]>([]);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -107,6 +109,7 @@ export default function RecipeNotebook() {
   function changeForm(dish: Dish | null) {
     setEditing(dish);
     setIngredientRows(Array.isArray(dish?.ingredients) && dish.ingredients.length ? dish.ingredients : [emptyIngredient()]);
+    setSemiFinishedItems(Array.isArray(dish?.semiFinished) ? dish.semiFinished : []);
     setFeedback(null);
     requestAnimationFrame(() => nameInput.current?.focus());
   }
@@ -149,12 +152,28 @@ export default function RecipeNotebook() {
       return;
     }
 
+    const ingredientIds = new Set(ingredients.map((row) => row.id));
+    const semiFinished = semiFinishedItems
+      .map((item) => ({
+        ...item,
+        name: item.name.trim(),
+        ingredientIds: item.ingredientIds.filter((id) => ingredientIds.has(id)),
+      }))
+      .filter((item) => item.name || item.ingredientIds.length || instructionsHaveText(item.instructions));
+
+    const invalidSemiFinished = semiFinished.some((item) => !item.name || !item.ingredientIds.length);
+    if (invalidSemiFinished) {
+      setFeedback({ text: "Mỗi bán thành phẩm cần có tên và ít nhất một nguyên liệu.", error: true });
+      return;
+    }
+
     const dish: Dish = {
       id: editing?.id ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
       name: value("name"),
       category: value("category"),
       ingredients,
       previousIngredients: typeof editing?.ingredients === "string" ? editing.ingredients : editing?.previousIngredients,
+      semiFinished,
       instructions: instructions.document,
       minutes: value("minutes"),
       servings: editing?.servings,
@@ -189,6 +208,7 @@ export default function RecipeNotebook() {
     setFormRevision((revision) => revision + 1);
     setEditing(null);
     setIngredientRows([emptyIngredient()]);
+    setSemiFinishedItems([]);
     setQuery("");
     setCategory("");
     setSelectedIds([]);
@@ -256,6 +276,11 @@ export default function RecipeNotebook() {
                   rows={ingredientRows}
                   onChange={setIngredientRows}
                   previousIngredients={typeof editing?.ingredients === "string" ? editing.ingredients : editing?.previousIngredients}
+                />
+                <SemiFinishedEditor
+                  items={semiFinishedItems}
+                  onChange={setSemiFinishedItems}
+                  ingredients={ingredientRows}
                 />
                 <InstructionsEditor ref={instructionsEditor} initialContent={editing?.instructions} />
                 <label className={label}>
@@ -367,6 +392,9 @@ export default function RecipeNotebook() {
                       </div>
                       {Array.isArray(dish.ingredients) && dish.ingredients.length > 0 && (
                         <IngredientCalculator key={recipeServings(dish)} ingredients={dish.ingredients} baseServings={recipeServings(dish)} />
+                      )}
+                      {Array.isArray(dish.semiFinished) && dish.semiFinished.length > 0 && Array.isArray(dish.ingredients) && (
+                        <SemiFinishedViewer items={dish.semiFinished} ingredients={dish.ingredients} />
                       )}
                       {(typeof dish.ingredients === "string" ? dish.ingredients : dish.previousIngredients) && (
                         <div>

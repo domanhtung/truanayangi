@@ -39,6 +39,10 @@ export async function ensureDishSchema() {
         CREATE INDEX IF NOT EXISTS dishes_created_at_idx
         ON dishes (created_at DESC)
       `;
+      await sql`
+        ALTER TABLE dishes
+        ADD COLUMN IF NOT EXISTS semi_finished JSONB NOT NULL DEFAULT '[]'::jsonb
+      `;
     })().catch((error) => {
       dishSchemaReady = null;
       throw error;

@@ -1,7 +1,23 @@
 import { NextResponse } from "next/server";
 
-import type { Dish } from "@/lib/dish-types";
+import type { Dish, SemiFinishedProduct } from "@/lib/dish-types";
 import { deleteDishesByIds, listDishes, upsertDish } from "@/lib/dish-store";
+
+function isSemiFinishedList(value: unknown): value is SemiFinishedProduct[] {
+  if (value === undefined) return true;
+  if (!Array.isArray(value)) return false;
+  return value.every((item) => {
+    if (!item || typeof item !== "object") return false;
+    const row = item as Partial<SemiFinishedProduct>;
+    return (
+      typeof row.id === "string" &&
+      typeof row.name === "string" &&
+      Array.isArray(row.ingredientIds) &&
+      row.ingredientIds.every((id) => typeof id === "string") &&
+      row.instructions !== undefined
+    );
+  });
+}
 
 function isDish(value: unknown): value is Dish {
   if (!value || typeof value !== "object") return false;
@@ -11,7 +27,8 @@ function isDish(value: unknown): value is Dish {
     typeof dish.name === "string" &&
     typeof dish.category === "string" &&
     dish.instructions !== undefined &&
-    dish.ingredients !== undefined
+    dish.ingredients !== undefined &&
+    isSemiFinishedList(dish.semiFinished)
   );
 }
 

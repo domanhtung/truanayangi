@@ -25,6 +25,7 @@ await sql`
     servings TEXT,
     base_servings INTEGER,
     notes TEXT NOT NULL DEFAULT '',
+    semi_finished JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )
@@ -33,6 +34,11 @@ await sql`
 await sql`
   CREATE INDEX IF NOT EXISTS dishes_created_at_idx
   ON dishes (created_at DESC)
+`;
+
+await sql`
+  ALTER TABLE dishes
+  ADD COLUMN IF NOT EXISTS semi_finished JSONB NOT NULL DEFAULT '[]'::jsonb
 `;
 
 await sql`

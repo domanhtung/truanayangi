@@ -1,4 +1,4 @@
-import type { Dish } from "@/lib/dish-types";
+import type { Dish, SemiFinishedProduct } from "@/lib/dish-types";
 import { ensureDishSchema, getSql } from "@/lib/db";
 
 type DishRow = {
@@ -7,6 +7,7 @@ type DishRow = {
   category: string;
   ingredients: Dish["ingredients"];
   previous_ingredients: string | null;
+  semi_finished: SemiFinishedProduct[] | null;
   instructions: Dish["instructions"];
   minutes: string;
   servings: string | null;
@@ -21,6 +22,7 @@ function toDish(row: DishRow): Dish {
     category: row.category,
     ingredients: row.ingredients,
     previousIngredients: row.previous_ingredients ?? undefined,
+    semiFinished: Array.isArray(row.semi_finished) ? row.semi_finished : [],
     instructions: row.instructions,
     minutes: row.minutes ?? "",
     servings: row.servings ?? undefined,
@@ -39,6 +41,7 @@ export async function listDishes(): Promise<Dish[]> {
       category,
       ingredients,
       previous_ingredients,
+      semi_finished,
       instructions,
       minutes,
       servings,
@@ -53,6 +56,7 @@ export async function listDishes(): Promise<Dish[]> {
 export async function upsertDish(dish: Dish): Promise<Dish> {
   await ensureDishSchema();
   const sql = getSql();
+  const semiFinished = Array.isArray(dish.semiFinished) ? dish.semiFinished : [];
   const rows = await sql`
     INSERT INTO dishes (
       id,
@@ -60,6 +64,7 @@ export async function upsertDish(dish: Dish): Promise<Dish> {
       category,
       ingredients,
       previous_ingredients,
+      semi_finished,
       instructions,
       minutes,
       servings,
@@ -72,6 +77,7 @@ export async function upsertDish(dish: Dish): Promise<Dish> {
       ${dish.category},
       ${JSON.stringify(dish.ingredients)}::jsonb,
       ${dish.previousIngredients ?? null},
+      ${JSON.stringify(semiFinished)}::jsonb,
       ${JSON.stringify(dish.instructions)}::jsonb,
       ${dish.minutes ?? ""},
       ${dish.servings ?? null},
@@ -84,6 +90,7 @@ export async function upsertDish(dish: Dish): Promise<Dish> {
       category = EXCLUDED.category,
       ingredients = EXCLUDED.ingredients,
       previous_ingredients = EXCLUDED.previous_ingredients,
+      semi_finished = EXCLUDED.semi_finished,
       instructions = EXCLUDED.instructions,
       minutes = EXCLUDED.minutes,
       servings = EXCLUDED.servings,
@@ -96,6 +103,7 @@ export async function upsertDish(dish: Dish): Promise<Dish> {
       category,
       ingredients,
       previous_ingredients,
+      semi_finished,
       instructions,
       minutes,
       servings,
