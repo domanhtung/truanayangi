@@ -2,25 +2,25 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowUpRight, BookOpen, CalendarDays, ChefHat, ChevronDown, Shuffle, Utensils, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ArrowUpRight, BookOpen, CalendarDays, ChefHat, ChevronDown, Shuffle, Utensils } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { COOKING_METHODS, DISH_TYPES } from "@/lib/dish-categories";
 import { useDishes, type Dish } from "@/lib/dishes";
 import { addDishToActiveTrip, useActiveHolidayTrip, useTripDishes, type HolidayTrip } from "@/lib/holiday-trips";
 import { CookingScene, cookingKindForCategory, pickCookingScene, type CookingKind } from "./cooking-scene";
 import "./dish-reel.css";
 
-type ReelDish = Pick<Dish, "name" | "category">;
+type ReelDish = Pick<Dish, "name" | "category" | "dishType">;
 
-const cookingCategories = [
-  "Xào", "Chiên", "Kho", "Hấp", "Luộc", "Nướng", "Rim",
-  "Om", "Hầm", "Súp", "Nấu canh", "Trộn", "Áp chảo", "Khác",
-];
+const cookingCategories = [...COOKING_METHODS];
+const dishTypeOptions = [...DISH_TYPES];
 
 const sampleCards: ReelDish[] = ["Luộc", "Xào", "Trộn", "Nướng", "Kho"].map((category) => ({
   name: category,
   category,
+  dishType: "",
 }));
 const reelPadding = 4;
 const artByKind: Record<CookingKind, { asset: string; tint: string }> = {
@@ -94,29 +94,27 @@ function CookingDialog({
     }
   }
 
+  function closeDialog() {
+    dialog.current?.close();
+  }
+
   return (
     <dialog
       ref={dialog}
-      aria-labelledby="cooking-dialog-title"
+      aria-label={finished ? `Món hôm nay là ${spin.dish.name}` : "Đang nấu món vừa quay"}
       onClose={onClose}
-      className="cooking-dialog fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-[#172720] p-0 text-[#fbf2dc]"
+      className="cooking-dialog fixed inset-0 m-0 flex h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-[#172720] p-0 text-[#fbf2dc]"
     >
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/15 px-4 py-3 sm:px-6">
-        <h2 id="cooking-dialog-title" className="text-base font-semibold sm:text-lg">Kết quả quay</h2>
-        <Button type="button" variant="ghost" onClick={() => dialog.current?.close()} className="h-9 text-[#fbf2dc] hover:bg-white/15 hover:text-white">
-          <X aria-hidden="true" /> Đóng
-        </Button>
-      </header>
-      <div className="cooking-dialog-stage flex min-h-0 flex-1 items-center justify-center px-3 py-2 sm:px-6 sm:py-4">
-        <div className="sr-only" role="status">{finished ? `Món hôm nay là ${spin.dish.name}` : ""}</div>
+      <div className="cooking-dialog-stage flex min-h-0 flex-1 items-center justify-center p-0">
+        <div className="sr-only" role="status">{finished ? `Món hôm nay là ${spin.dish.name}` : "Đang nấu món vừa quay"}</div>
         {finished ? (
           <div className="dish-reel-result">
             <div className="dish-reel-result-art"><DishArt kind={spin.scene} /></div>
             <p className="dish-reel-eyebrow">Món hôm nay</p>
             <p data-selected-dish className="dish-reel-result-name">{spin.dish.name}</p>
             <p className="dish-reel-muted">{spin.dish.category}</p>
-            {activeTrip ? (
-              <div className="mt-5 grid justify-items-center gap-2">
+            <div className="mt-5 grid justify-items-center gap-2">
+              {activeTrip ? (
                 <Button
                   type="button"
                   disabled={adding}
@@ -126,22 +124,32 @@ function CookingDialog({
                   <CalendarDays aria-hidden="true" />
                   {adding ? "Đang thêm…" : `Thêm vào “${activeTrip.name}”`}
                 </Button>
-                {addFeedback && (
-                  <p role={addFeedback.error ? "alert" : "status"} className={addFeedback.error ? "text-sm text-red-200" : "text-sm text-[#dce8d4]"}>
-                    {addFeedback.text}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <p className="mt-4 text-center text-sm text-[#c9d4c0]">
-                Chưa có kỳ nghỉ đang mở.{" "}
-                <Link href="/ky-nghi" className="underline underline-offset-2 hover:text-white">
-                  Tạo kỳ nghỉ
-                </Link>
-              </p>
-            )}
+              ) : (
+                <p className="text-center text-sm text-[#c9d4c0]">
+                  Chưa có kỳ nghỉ đang mở.{" "}
+                  <Link href="/ky-nghi" className="underline underline-offset-2 hover:text-white">
+                    Tạo kỳ nghỉ
+                  </Link>
+                </p>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={closeDialog}
+                className="h-10 border-white/25 bg-transparent text-[#fbf2dc] hover:bg-white/10 hover:text-white"
+              >
+                Không chọn
+              </Button>
+              {addFeedback && (
+                <p role={addFeedback.error ? "alert" : "status"} className={addFeedback.error ? "text-sm text-red-200" : "text-sm text-[#dce8d4]"}>
+                  {addFeedback.text}
+                </p>
+              )}
+            </div>
           </div>
-        ) : <CookingScene kind={spin.scene} onComplete={onComplete} />}
+        ) : (
+          <CookingScene kind={spin.scene} onComplete={onComplete} />
+        )}
       </div>
     </dialog>
   );
@@ -153,13 +161,55 @@ export default function Home() {
   const { dishes: tripDishes } = useTripDishes(activeTrip?.id ?? null);
   const [spin, setSpin] = useState<Spin | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedDishTypes, setSelectedDishTypes] = useState<string[]>([]);
   const [excludeTripDishes, setExcludeTripDishes] = useState(false);
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
+  const [dishTypeMenuOpen, setDishTypeMenuOpen] = useState(false);
+  const dishTypeMenuRef = useRef<HTMLDetailsElement>(null);
+  const categoryMenuRef = useRef<HTMLDetailsElement>(null);
   const spinning = spin?.phase === "spinning";
   const dialogOpen = spin?.phase === "cooking" || spin?.phase === "finished";
 
+  useEffect(() => {
+    if (!dishTypeMenuOpen && !categoryMenuOpen) return;
+
+    function closeMenus(event: PointerEvent | KeyboardEvent) {
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== "Escape") return;
+        setDishTypeMenuOpen(false);
+        setCategoryMenuOpen(false);
+        return;
+      }
+
+      const target = event.target as Node | null;
+      if (dishTypeMenuOpen && dishTypeMenuRef.current && target && !dishTypeMenuRef.current.contains(target)) {
+        setDishTypeMenuOpen(false);
+      }
+      if (categoryMenuOpen && categoryMenuRef.current && target && !categoryMenuRef.current.contains(target)) {
+        setCategoryMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", closeMenus);
+    document.addEventListener("keydown", closeMenus);
+    return () => {
+      document.removeEventListener("pointerdown", closeMenus);
+      document.removeEventListener("keydown", closeMenus);
+    };
+  }, [dishTypeMenuOpen, categoryMenuOpen]);
+
   const categoryOptions = useMemo(
     () => [...new Set([...cookingCategories, ...dishes.map((dish) => dish.category)].filter(Boolean))],
+    [dishes],
+  );
+
+  const dishTypeFilterOptions = useMemo(
+    () => [
+      ...new Set([
+        ...dishTypeOptions,
+        ...dishes.map((dish) => dish.dishType).filter((value): value is string => Boolean(value)),
+      ]),
+    ],
     [dishes],
   );
 
@@ -168,10 +218,11 @@ export default function Home() {
   const filteredDishes = useMemo(() => {
     return dishes.filter((dish) => {
       if (selectedCategories.length && !selectedCategories.includes(dish.category)) return false;
+      if (selectedDishTypes.length && !selectedDishTypes.includes(dish.dishType ?? "")) return false;
       if (excludeTripDishes && activeTrip && tripDishIds.has(dish.id)) return false;
       return true;
     });
-  }, [dishes, selectedCategories, excludeTripDishes, activeTrip, tripDishIds]);
+  }, [dishes, selectedCategories, selectedDishTypes, excludeTripDishes, activeTrip, tripDishIds]);
 
   const pool = filteredDishes.length ? filteredDishes : sampleCards;
   const center = Math.min(1, pool.length - 1);
@@ -202,6 +253,25 @@ export default function Home() {
   const categorySummary = selectedCategories.length
     ? `Đã chọn ${selectedCategories.length} cách chế biến`
     : "Mọi cách chế biến";
+  const dishTypeSummary = selectedDishTypes.length
+    ? `Đã chọn ${selectedDishTypes.length} loại món`
+    : "Mọi loại món";
+
+  function toggleMultiFilter(
+    current: string[],
+    options: string[],
+    value: string,
+    setValue: (next: string[]) => void,
+  ) {
+    if (current.length === 0) {
+      setValue(options.filter((item) => item !== value));
+      return;
+    }
+    const next = current.includes(value)
+      ? current.filter((item) => item !== value)
+      : [...current, value];
+    setValue(next.length === options.length ? [] : next);
+  }
 
   return (
     <main className="dish-reel-page">
@@ -223,11 +293,59 @@ export default function Home() {
 
           <div className="dish-reel-filters">
             <div className="dish-reel-filter">
+              <span className="dish-reel-filter-label" id="dish-type-filter-label">Loại món</span>
+              <details
+                ref={dishTypeMenuRef}
+                className="dish-reel-multi-select"
+                open={dishTypeMenuOpen}
+                onToggle={(event) => {
+                  const open = event.currentTarget.open;
+                  setDishTypeMenuOpen(open);
+                  if (open) setCategoryMenuOpen(false);
+                }}
+              >
+                <summary aria-labelledby="dish-type-filter-label">
+                  <span>{dishTypeSummary}</span>
+                  <ChevronDown aria-hidden="true" />
+                </summary>
+                <div className="dish-reel-multi-select-panel" role="group" aria-labelledby="dish-type-filter-label">
+                  <div className="dish-reel-multi-select-actions">
+                    <button type="button" onClick={() => setSelectedDishTypes([])}>Mọi loại món</button>
+                  </div>
+                  <ul>
+                    {dishTypeFilterOptions.map((type) => {
+                      const checked = selectedDishTypes.length === 0 || selectedDishTypes.includes(type);
+                      return (
+                        <li key={type}>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                toggleMultiFilter(selectedDishTypes, dishTypeFilterOptions, type, setSelectedDishTypes)
+                              }
+                            />
+                            <span>{type}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </details>
+            </div>
+
+            <div className="dish-reel-filter">
               <span className="dish-reel-filter-label" id="category-filter-label">Cách chế biến</span>
               <details
+                ref={categoryMenuRef}
                 className="dish-reel-multi-select"
                 open={categoryMenuOpen}
-                onToggle={(event) => setCategoryMenuOpen(event.currentTarget.open)}
+                onToggle={(event) => {
+                  const open = event.currentTarget.open;
+                  setCategoryMenuOpen(open);
+                  if (open) setDishTypeMenuOpen(false);
+                }}
               >
                 <summary aria-labelledby="category-filter-label">
                   <span>{categorySummary}</span>
@@ -246,16 +364,9 @@ export default function Home() {
                             <input
                               type="checkbox"
                               checked={checked}
-                              onChange={() => {
-                                if (selectedCategories.length === 0) {
-                                  setSelectedCategories(categoryOptions.filter((item) => item !== category));
-                                  return;
-                                }
-                                const next = selectedCategories.includes(category)
-                                  ? selectedCategories.filter((item) => item !== category)
-                                  : [...selectedCategories, category];
-                                setSelectedCategories(next.length === categoryOptions.length ? [] : next);
-                              }}
+                              onChange={() =>
+                                toggleMultiFilter(selectedCategories, categoryOptions, category, setSelectedCategories)
+                              }
                             />
                             <span>{category}</span>
                           </label>
@@ -267,7 +378,10 @@ export default function Home() {
               </details>
             </div>
 
-            <label className={`dish-reel-filter dish-reel-filter-optional ${activeTrip ? "" : "is-disabled"}`}>
+            <label
+              className={`dish-reel-filter dish-reel-filter-optional ${activeTrip ? "" : "is-disabled"}`}
+              title={activeTrip ? `Loại món đã thêm vào “${activeTrip.name}”` : "Chưa có kỳ nghỉ đang mở"}
+            >
               <span className="dish-reel-filter-label">Tùy chọn</span>
               <span className="dish-reel-option-row">
                 <input
@@ -276,11 +390,7 @@ export default function Home() {
                   disabled={!activeTrip}
                   onChange={(event) => setExcludeTripDishes(event.target.checked)}
                 />
-                <span>
-                  {activeTrip
-                    ? `Loại món đã có trong “${activeTrip.name}”`
-                    : "Loại món đã có trong kỳ nghỉ đang mở (chưa có kỳ đang mở)"}
-                </span>
+                <span>Loại món đã thêm</span>
               </span>
             </label>
           </div>
@@ -308,7 +418,7 @@ export default function Home() {
                     >
                       <div className="dish-reel-card-art"><DishArt kind={kind} /></div>
                       <div className="dish-reel-card-caption">
-                        <p>{card.category}</p>
+                        <p>{card.dishType ? `${card.dishType} · ${card.category}` : card.category}</p>
                       </div>
                     </div>
                   );

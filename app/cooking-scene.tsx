@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type AnimationEvent, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
 import "./cooking-scene.css";
 
@@ -597,9 +597,17 @@ function Mix() {
 }
 
 
+function cookingDurationMs(kind: CookingKind) {
+  if (kind === "pan") return 4400 + 850;
+  if (kind === "pressure" || kind === "boil" || kind === "grill") return 5800;
+  return 4400;
+}
+
 export function CookingScene({ kind, onComplete }: { kind: CookingKind; onComplete: () => void }) {
   const [ready, setReady] = useState(false);
   const sceneId = useId();
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     let active = true;
@@ -614,22 +622,24 @@ export function CookingScene({ kind, onComplete }: { kind: CookingKind; onComple
     return () => { active = false; };
   }, [kind]);
 
-  function finish(event: AnimationEvent<HTMLDivElement>) {
-    if (event.target === event.currentTarget) onComplete();
-  }
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setTimeout(() => onCompleteRef.current(), cookingDurationMs(kind));
+    return () => window.clearTimeout(timer);
+  }, [ready, kind]);
 
   return (
     <figure
       data-cooking-scene={ready ? kind : undefined}
       aria-busy={!ready}
-      className="cooking-scene relative mx-auto w-full max-w-[31rem] overflow-hidden rounded-3xl border border-[#30483a] bg-[#46362b] text-[#fff1d8] shadow-xl"
+      className="cooking-scene relative mx-auto w-full overflow-hidden rounded-3xl border border-[#30483a] bg-[#46362b] text-[#fff1d8] shadow-xl"
     >
       {ready ? (
-        <svg viewBox="0 0 480 340" className="block w-full overflow-hidden" aria-hidden="true">
+        <svg viewBox="0 0 480 340" className="block h-auto w-full" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
           <g className="cook-camera">
             <g id={sceneId}>
               <rect width="480" height="340" fill="#d5ac7e" />
-              <image href={`${artPath}/kitchen.webp`} width="480" height="340" preserveAspectRatio="xMidYMid slice" />
+              <image href={`${artPath}/kitchen.webp`} width="480" height="340" preserveAspectRatio="xMidYMid meet" />
               {kind === "pressure" && <StoveBase />}
             </g>
             {kind === "pan" && <Pan />}
@@ -645,12 +655,6 @@ export function CookingScene({ kind, onComplete }: { kind: CookingKind; onComple
           Đang tải hoạt cảnh…
         </div>
       )}
-      <figcaption className="border-t border-white/10 px-4 py-3 text-sm font-medium">
-        Đang nấu món vừa quay…
-      </figcaption>
-      <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1 bg-white/15">
-        {ready && <div className="cook-timeline h-full origin-left bg-[#b77d45]" onAnimationEnd={finish} />}
-      </div>
     </figure>
   );
 }

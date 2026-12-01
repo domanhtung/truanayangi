@@ -3,6 +3,16 @@ import { NextResponse } from "next/server";
 import type { Dish, SemiFinishedProduct } from "@/lib/dish-types";
 import { deleteDishesByIds, listDishes, listDishesPage, upsertDish } from "@/lib/dish-store";
 
+function isIngredientAmounts(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return Object.values(value).every((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    const amount = entry as { quantity?: unknown; weight?: unknown };
+    return typeof amount.quantity === "string" && typeof amount.weight === "string";
+  });
+}
+
 function isSemiFinishedList(value: unknown): value is SemiFinishedProduct[] {
   if (value === undefined) return true;
   if (!Array.isArray(value)) return false;
@@ -14,6 +24,7 @@ function isSemiFinishedList(value: unknown): value is SemiFinishedProduct[] {
       typeof row.name === "string" &&
       Array.isArray(row.ingredientIds) &&
       row.ingredientIds.every((id) => typeof id === "string") &&
+      isIngredientAmounts(row.ingredientAmounts) &&
       row.instructions !== undefined
     );
   });
@@ -26,6 +37,7 @@ function isDish(value: unknown): value is Dish {
     typeof dish.id === "string" &&
     typeof dish.name === "string" &&
     typeof dish.category === "string" &&
+    (dish.dishType === undefined || typeof dish.dishType === "string") &&
     dish.instructions !== undefined &&
     dish.ingredients !== undefined &&
     isSemiFinishedList(dish.semiFinished)
@@ -45,6 +57,7 @@ export async function GET(request: Request) {
         pageSize: Number.isFinite(pageSize) ? pageSize : 10,
         query: url.searchParams.get("q") ?? "",
         category: url.searchParams.get("category") ?? "",
+        dishType: url.searchParams.get("dishType") ?? "",
       });
       return NextResponse.json(result);
     }

@@ -43,6 +43,10 @@ export async function ensureDishSchema() {
         ALTER TABLE dishes
         ADD COLUMN IF NOT EXISTS semi_finished JSONB NOT NULL DEFAULT '[]'::jsonb
       `;
+      await sql`
+        ALTER TABLE dishes
+        ADD COLUMN IF NOT EXISTS dish_type TEXT NOT NULL DEFAULT ''
+      `;
     })().catch((error) => {
       dishSchemaReady = null;
       throw error;

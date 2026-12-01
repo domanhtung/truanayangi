@@ -5,6 +5,7 @@ type DishRow = {
   id: string;
   name: string;
   category: string;
+  dish_type: string | null;
   ingredients: Dish["ingredients"];
   previous_ingredients: string | null;
   semi_finished: SemiFinishedProduct[] | null;
@@ -20,6 +21,7 @@ function toDish(row: DishRow): Dish {
     id: row.id,
     name: row.name,
     category: row.category,
+    dishType: row.dish_type ?? "",
     ingredients: row.ingredients,
     previousIngredients: row.previous_ingredients ?? undefined,
     semiFinished: Array.isArray(row.semi_finished) ? row.semi_finished : [],
@@ -39,6 +41,7 @@ export async function listDishes(): Promise<Dish[]> {
       id,
       name,
       category,
+      dish_type,
       ingredients,
       previous_ingredients,
       semi_finished,
@@ -58,6 +61,7 @@ export type DishPageQuery = {
   pageSize?: number;
   query?: string;
   category?: string;
+  dishType?: string;
 };
 
 export type DishPage = {
@@ -72,6 +76,7 @@ export async function listDishesPage({
   pageSize = 10,
   query = "",
   category = "",
+  dishType = "",
 }: DishPageQuery = {}): Promise<DishPage> {
   await ensureDishSchema();
   const sql = getSql();
@@ -80,84 +85,43 @@ export async function listDishesPage({
   const offset = (safePage - 1) * safePageSize;
   const nameQuery = query.trim();
   const categoryFilter = category.trim();
-  const namePattern = nameQuery ? `%${nameQuery}%` : null;
+  const dishTypeFilter = dishType.trim();
+  const namePattern = nameQuery ? `%${nameQuery}%` : "";
 
-  let total = 0;
-  let rows: DishRow[] = [];
+  const countRows = await sql`
+    SELECT COUNT(*)::int AS count
+    FROM dishes
+    WHERE (${categoryFilter} = '' OR category = ${categoryFilter})
+      AND (${dishTypeFilter} = '' OR dish_type = ${dishTypeFilter})
+      AND (${namePattern} = '' OR name ILIKE ${namePattern})
+  ` as { count: number }[];
 
-  if (namePattern && categoryFilter) {
-    const countRows = await sql`
-      SELECT COUNT(*)::int AS count
-      FROM dishes
-      WHERE category = ${categoryFilter}
-        AND name ILIKE ${namePattern}
-    ` as { count: number }[];
-    total = countRows[0]?.count ?? 0;
-    rows = await sql`
-      SELECT
-        id, name, category, ingredients, previous_ingredients, semi_finished,
-        instructions, minutes, servings, base_servings, notes
-      FROM dishes
-      WHERE category = ${categoryFilter}
-        AND name ILIKE ${namePattern}
-      ORDER BY created_at DESC
-      LIMIT ${safePageSize}
-      OFFSET ${offset}
-    ` as DishRow[];
-  } else if (namePattern) {
-    const countRows = await sql`
-      SELECT COUNT(*)::int AS count
-      FROM dishes
-      WHERE name ILIKE ${namePattern}
-    ` as { count: number }[];
-    total = countRows[0]?.count ?? 0;
-    rows = await sql`
-      SELECT
-        id, name, category, ingredients, previous_ingredients, semi_finished,
-        instructions, minutes, servings, base_servings, notes
-      FROM dishes
-      WHERE name ILIKE ${namePattern}
-      ORDER BY created_at DESC
-      LIMIT ${safePageSize}
-      OFFSET ${offset}
-    ` as DishRow[];
-  } else if (categoryFilter) {
-    const countRows = await sql`
-      SELECT COUNT(*)::int AS count
-      FROM dishes
-      WHERE category = ${categoryFilter}
-    ` as { count: number }[];
-    total = countRows[0]?.count ?? 0;
-    rows = await sql`
-      SELECT
-        id, name, category, ingredients, previous_ingredients, semi_finished,
-        instructions, minutes, servings, base_servings, notes
-      FROM dishes
-      WHERE category = ${categoryFilter}
-      ORDER BY created_at DESC
-      LIMIT ${safePageSize}
-      OFFSET ${offset}
-    ` as DishRow[];
-  } else {
-    const countRows = await sql`
-      SELECT COUNT(*)::int AS count
-      FROM dishes
-    ` as { count: number }[];
-    total = countRows[0]?.count ?? 0;
-    rows = await sql`
-      SELECT
-        id, name, category, ingredients, previous_ingredients, semi_finished,
-        instructions, minutes, servings, base_servings, notes
-      FROM dishes
-      ORDER BY created_at DESC
-      LIMIT ${safePageSize}
-      OFFSET ${offset}
-    ` as DishRow[];
-  }
+  const rows = await sql`
+    SELECT
+      id,
+      name,
+      category,
+      dish_type,
+      ingredients,
+      previous_ingredients,
+      semi_finished,
+      instructions,
+      minutes,
+      servings,
+      base_servings,
+      notes
+    FROM dishes
+    WHERE (${categoryFilter} = '' OR category = ${categoryFilter})
+      AND (${dishTypeFilter} = '' OR dish_type = ${dishTypeFilter})
+      AND (${namePattern} = '' OR name ILIKE ${namePattern})
+    ORDER BY created_at DESC
+    LIMIT ${safePageSize}
+    OFFSET ${offset}
+  ` as DishRow[];
 
   return {
     dishes: rows.map(toDish),
-    total,
+    total: countRows[0]?.count ?? 0,
     page: safePage,
     pageSize: safePageSize,
   };
@@ -167,11 +131,13 @@ export async function upsertDish(dish: Dish): Promise<Dish> {
   await ensureDishSchema();
   const sql = getSql();
   const semiFinished = Array.isArray(dish.semiFinished) ? dish.semiFinished : [];
+  const dishType = dish.dishType?.trim() ?? "";
   const rows = await sql`
     INSERT INTO dishes (
       id,
       name,
       category,
+      dish_type,
       ingredients,
       previous_ingredients,
       semi_finished,
@@ -185,6 +151,7 @@ export async function upsertDish(dish: Dish): Promise<Dish> {
       ${dish.id},
       ${dish.name},
       ${dish.category},
+      ${dishType},
       ${JSON.stringify(dish.ingredients)}::jsonb,
       ${dish.previousIngredients ?? null},
       ${JSON.stringify(semiFinished)}::jsonb,
@@ -198,6 +165,7 @@ export async function upsertDish(dish: Dish): Promise<Dish> {
     ON CONFLICT (id) DO UPDATE SET
       name = EXCLUDED.name,
       category = EXCLUDED.category,
+      dish_type = EXCLUDED.dish_type,
       ingredients = EXCLUDED.ingredients,
       previous_ingredients = EXCLUDED.previous_ingredients,
       semi_finished = EXCLUDED.semi_finished,
@@ -211,6 +179,7 @@ export async function upsertDish(dish: Dish): Promise<Dish> {
       id,
       name,
       category,
+      dish_type,
       ingredients,
       previous_ingredients,
       semi_finished,

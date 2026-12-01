@@ -423,8 +423,9 @@ html:has(.cooking-dialog[open]) { overflow: hidden; }
 }
 
 .cooking-dialog-stage > .cooking-scene {
-  width: min(100%, calc((100cqh - 3rem) * 1.41176));
-  max-width: 74rem;
+  /* Grow until one edge fills the stage (contain), leave empty margins on the other sides */
+  width: min(100cqi, calc(100cqh * 480 / 340));
+  max-width: none;
 }
 
 .cook-camera {

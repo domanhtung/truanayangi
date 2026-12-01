@@ -7,9 +7,16 @@ import { BookOpen, ChefHat, ChevronDown, ChevronLeft, ChevronRight, Clock, Plus,
 import { Button } from "@/components/ui/button";
 import { deleteDishesFromServer, fetchDishes, fetchDishesPage, saveDishToServer, useDishes, type Dish } from "@/lib/dishes";
 import type { InstructionsEditorHandle } from "@/app/instructions-editor";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { IngredientCalculator, IngredientEditor, emptyIngredient } from "@/app/ingredients";
-import { SemiFinishedEditor, SemiFinishedViewer, instructionsHaveText, type SemiFinishedItem } from "@/app/semi-finished";
+import {
+  SemiFinishedEditor,
+  SemiFinishedViewer,
+  instructionsHaveText,
+  validateSemiFinishedAmounts,
+  type SemiFinishedItem,
+} from "@/app/semi-finished";
+import { COOKING_METHODS, DISH_TYPES } from "@/lib/dish-categories";
 
 const InstructionsEditor = dynamic(() => import("@/app/instructions-editor").then((module) => module.InstructionsEditor), {
   ssr: false,
@@ -17,16 +24,44 @@ const InstructionsEditor = dynamic(() => import("@/app/instructions-editor").the
 });
 const InstructionsPreview = dynamic(() => import("@/app/instructions-editor").then((module) => module.InstructionsPreview), { ssr: false });
 
-const categories = [
-  "Xào", "Chiên", "Kho", "Hấp", "Luộc", "Nướng", "Rim",
-  "Om", "Hầm", "Súp", "Nấu canh", "Trộn", "Áp chảo", "Khác",
-];
+const categories = [...COOKING_METHODS];
+const dishTypes = [...DISH_TYPES];
 
 const previousBaseServings = 4;
 const PAGE_SIZE = 10;
 
 function recipeServings(dish: Dish) {
   return dish.baseServings ?? previousBaseServings;
+}
+
+function DishScaledAmounts({ dish }: { dish: Dish }) {
+  const baseServings = recipeServings(dish);
+  const [people, setPeople] = useState(String(baseServings));
+  const ingredients = Array.isArray(dish.ingredients) ? dish.ingredients : [];
+  const semiFinished = Array.isArray(dish.semiFinished) ? dish.semiFinished : [];
+
+  if (!ingredients.length) return null;
+
+  return (
+    <div className="grid gap-4">
+      <IngredientCalculator
+        key={baseServings}
+        ingredients={ingredients}
+        baseServings={baseServings}
+        people={people}
+        onPeopleChange={setPeople}
+      />
+      {semiFinished.length > 0 && (
+        <SemiFinishedViewer
+          items={semiFinished}
+          ingredients={ingredients}
+          baseServings={baseServings}
+          people={people}
+          onPeopleChange={setPeople}
+        />
+      )}
+    </div>
+  );
 }
 
 const field = "w-full rounded-lg border border-[#dedfd6] bg-[#fdfdf9] px-3 py-2.5 text-sm text-[#26362b] placeholder:text-[#6d776d] focus:border-[#55745b] focus:outline-none focus:ring-2 focus:ring-[#55745b]/25";
@@ -45,6 +80,7 @@ export default function RecipeNotebook() {
   const [loading, setLoading] = useState(true);
   const [storageError, setStorageError] = useState(false);
   const [listVersion, setListVersion] = useState(0);
+  const silentReloadRef = useRef(false);
   const [editing, setEditing] = useState<Dish | null>(null);
   const [formRevision, setFormRevision] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -55,6 +91,7 @@ export default function RecipeNotebook() {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [category, setCategory] = useState("");
+  const [dishType, setDishType] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pendingDeletion, setPendingDeletion] = useState<Dish[]>([]);
   const deleteTrigger = useRef<HTMLElement>(null);
@@ -64,10 +101,12 @@ export default function RecipeNotebook() {
   const nameInput = useRef<HTMLInputElement>(null);
 
   const filterCategories = [...new Set([...categories, category].filter(Boolean))];
+  const filterDishTypes = [...new Set([...dishTypes, dishType].filter(Boolean))];
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const visibleDishes = dishes;
   const selectedDishes = visibleDishes.filter((dish) => selectedIds.includes(dish.id));
   const allVisibleSelected = visibleDishes.length > 0 && selectedDishes.length === visibleDishes.length;
+  const hasActiveFilters = Boolean(total || debouncedQuery || category || dishType);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 250);
@@ -77,19 +116,22 @@ export default function RecipeNotebook() {
   useEffect(() => {
     setPage(1);
     setSelectedIds([]);
-  }, [debouncedQuery, category]);
+  }, [debouncedQuery, category, dishType]);
 
   useEffect(() => {
     let cancelled = false;
 
     async function loadPage() {
-      setLoading(true);
+      const silent = silentReloadRef.current;
+      silentReloadRef.current = false;
+      if (!silent) setLoading(true);
       try {
         const result = await fetchDishesPage({
           page,
           pageSize: PAGE_SIZE,
           q: debouncedQuery,
           category,
+          dishType,
         });
         if (cancelled) return;
 
@@ -104,8 +146,10 @@ export default function RecipeNotebook() {
         setStorageError(false);
       } catch {
         if (!cancelled) {
-          setDishes([]);
-          setTotal(0);
+          if (!silent) {
+            setDishes([]);
+            setTotal(0);
+          }
           setStorageError(true);
         }
       } finally {
@@ -117,9 +161,10 @@ export default function RecipeNotebook() {
     return () => {
       cancelled = true;
     };
-  }, [page, debouncedQuery, category, listVersion]);
+  }, [page, debouncedQuery, category, dishType, listVersion]);
 
-  function reloadList() {
+  function reloadList(options?: { silent?: boolean }) {
+    silentReloadRef.current = Boolean(options?.silent);
     setListVersion((version) => version + 1);
   }
 
@@ -151,7 +196,9 @@ export default function RecipeNotebook() {
     try {
       const removedCount = await deleteDishesFromServer(ids);
       await refresh();
-      reloadList();
+      setDishes((current) => current.filter((dish) => !idSet.has(dish.id)));
+      setTotal((count) => Math.max(0, count - removedCount));
+      reloadList({ silent: true });
       setSelectedIds((current) => current.filter((id) => !idSet.has(id)));
       if (editing && idSet.has(editing.id)) changeForm(null);
       setDeleteFeedback({ text: removedCount ? `Đã xóa ${removedCount} món.` : "Các món đã chọn đã được xóa." });
@@ -210,11 +257,24 @@ export default function RecipeNotebook() {
 
     const ingredientIds = new Set(ingredients.map((row) => row.id));
     const semiFinished = semiFinishedItems
-      .map((item) => ({
-        ...item,
-        name: item.name.trim(),
-        ingredientIds: item.ingredientIds.filter((id) => ingredientIds.has(id)),
-      }))
+      .map((item) => {
+        const selectedIds = item.ingredientIds.filter((id) => ingredientIds.has(id));
+        const ingredientAmounts = Object.fromEntries(
+          selectedIds.map((id) => [
+            id,
+            {
+              quantity: item.ingredientAmounts?.[id]?.quantity ?? "",
+              weight: item.ingredientAmounts?.[id]?.weight ?? "",
+            },
+          ]),
+        );
+        return {
+          ...item,
+          name: item.name.trim(),
+          ingredientIds: selectedIds,
+          ingredientAmounts,
+        };
+      })
       .filter((item) => item.name || item.ingredientIds.length || instructionsHaveText(item.instructions));
 
     const invalidSemiFinished = semiFinished.some((item) => !item.name || !item.ingredientIds.length);
@@ -223,10 +283,17 @@ export default function RecipeNotebook() {
       return;
     }
 
+    const semiFinishedAmountError = validateSemiFinishedAmounts(semiFinished, ingredients);
+    if (semiFinishedAmountError) {
+      setFeedback({ text: semiFinishedAmountError, error: true });
+      return;
+    }
+
     const dish: Dish = {
       id: editing?.id ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
       name: value("name"),
       category: value("category"),
+      dishType: value("dishType"),
       ingredients,
       previousIngredients: typeof editing?.ingredients === "string" ? editing.ingredients : editing?.previousIngredients,
       semiFinished,
@@ -237,8 +304,11 @@ export default function RecipeNotebook() {
       notes: value("notes"),
     };
 
-    if (!dish.name || (!categories.includes(dish.category) && dish.category !== editing?.category)) {
-      setFeedback({ text: "Hãy nhập tên món và chọn cách chế biến.", error: true });
+    const validCategory = categories.includes(dish.category) || dish.category === editing?.category;
+    const validDishType = dishTypes.includes(dish.dishType as (typeof dishTypes)[number])
+      || dish.dishType === editing?.dishType;
+    if (!dish.name || !validCategory || !dish.dishType || !validDishType) {
+      setFeedback({ text: "Hãy nhập tên món, chọn loại món và cách chế biến.", error: true });
       return;
     }
 
@@ -252,12 +322,22 @@ export default function RecipeNotebook() {
           return;
         }
       }
-      await saveDishToServer(dish);
+      const saved = await saveDishToServer(dish);
       await refresh();
-      setPage(1);
-      setQuery("");
-      setCategory("");
-      reloadList();
+      setDishes((current) => {
+        const index = current.findIndex((item) => item.id === saved.id);
+        if (index >= 0) {
+          const next = [...current];
+          next[index] = saved;
+          return next;
+        }
+        if (!wasEditing && page === 1) {
+          return [saved, ...current].slice(0, PAGE_SIZE);
+        }
+        return current;
+      });
+      if (!wasEditing) setTotal((count) => count + 1);
+      reloadList({ silent: true });
     } catch {
       setFeedback({ text: "Không thể lưu món ăn. Hãy thử lại sau.", error: true });
       return;
@@ -282,34 +362,61 @@ export default function RecipeNotebook() {
 
       <main className="mx-auto grid max-w-7xl items-start gap-7 px-5 py-8 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:px-12">
         <section aria-labelledby="form-title">
-          <Card className="bg-[#fffffb] ring-[#dbe0d3] [--card-spacing:--spacing(5)] sm:[--card-spacing:--spacing(6)]">
-            <CardHeader className="grid-cols-[auto_1fr] items-center gap-3">
-              <span className="grid size-10 place-items-center rounded-xl bg-[#e8eee1] text-[#34513d]">
-                {editing ? <BookOpen className="size-5" aria-hidden="true" /> : <Plus className="size-5" aria-hidden="true" />}
-              </span>
-              <div>
-                <h2 id="form-title" className="text-lg font-semibold">{editing ? "Chỉnh sửa món ăn" : "Thêm món ăn"}</h2>
-                <p className="text-sm text-[#5c695e]">Các trường có dấu * là bắt buộc.</p>
+          <Card className="overflow-visible bg-[#fffffb] ring-[#dbe0d3] [--card-spacing:--spacing(5)] sm:[--card-spacing:--spacing(6)]">
+            <form key={editing?.id ?? formRevision} className="grid gap-(--card-spacing)" onSubmit={saveDish}>
+              <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#e8e9e0] bg-[#fffffb]/95 px-(--card-spacing) pb-(--card-spacing) pt-(--card-spacing) backdrop-blur-sm rounded-t-xl">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#e8eee1] text-[#34513d]">
+                    {editing ? <BookOpen className="size-5" aria-hidden="true" /> : <Plus className="size-5" aria-hidden="true" />}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 id="form-title" className="text-lg font-semibold">{editing ? "Chỉnh sửa món ăn" : "Thêm món ăn"}</h2>
+                    <p className="text-sm text-[#5c695e]">Các trường có dấu * là bắt buộc.</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="submit" disabled={storageError || saving} className={primaryButton}>
+                    {saving ? "Đang lưu…" : editing ? "Lưu thay đổi" : "Lưu món ăn"}
+                  </Button>
+                  {editing && (
+                    <Button type="button" variant="outline" className="h-10" onClick={() => changeForm(null)}>
+                      Hủy chỉnh sửa
+                    </Button>
+                  )}
+                  {feedback && (
+                    <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-sm text-red-800" : "text-sm text-[#34513d]"}>
+                      {feedback.text}
+                    </p>
+                  )}
+                </div>
               </div>
-            </CardHeader>
-            <CardContent>
-              <form key={editing?.id ?? formRevision} className="grid gap-4" onSubmit={saveDish}>
+              <CardContent className="grid gap-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className={label}>
                     Tên món *
                     <input ref={nameInput} name="name" className={field} defaultValue={editing?.name} placeholder="Ví dụ: Gà kho gừng" maxLength={120} required />
                   </label>
                   <label className={label}>
-                    Cách chế biến *
-                    <select name="category" className={field} defaultValue={editing?.category ?? ""} required>
-                      <option value="" disabled>Chọn cách chế biến</option>
-                      {editing?.category && !categories.includes(editing.category) && (
-                        <option value={editing.category}>{editing.category} (danh mục cũ)</option>
+                    Loại món *
+                    <select name="dishType" className={field} defaultValue={editing?.dishType ?? ""} required>
+                      <option value="" disabled>Chọn loại món</option>
+                      {editing?.dishType && !dishTypes.includes(editing.dishType as (typeof dishTypes)[number]) && (
+                        <option value={editing.dishType}>{editing.dishType} (danh mục cũ)</option>
                       )}
-                      {categories.map((item) => <option key={item}>{item}</option>)}
+                      {dishTypes.map((item) => <option key={item}>{item}</option>)}
                     </select>
                   </label>
                 </div>
+                <label className={label}>
+                  Cách chế biến *
+                  <select name="category" className={field} defaultValue={editing?.category ?? ""} required>
+                    <option value="" disabled>Chọn cách chế biến</option>
+                    {editing?.category && !categories.includes(editing.category) && (
+                      <option value={editing.category}>{editing.category} (danh mục cũ)</option>
+                    )}
+                    {categories.map((item) => <option key={item}>{item}</option>)}
+                  </select>
+                </label>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className={label}>
                     Thời gian (phút)
@@ -345,15 +452,8 @@ export default function RecipeNotebook() {
                   Ghi chú
                   <textarea name="notes" className={field} defaultValue={editing?.notes} rows={2} maxLength={5000} placeholder="Mẹo nấu, cách bảo quản hoặc món ăn kèm" />
                 </label>
-                <div className="flex flex-wrap items-center gap-3 border-t border-[#e8e9e0] pt-4">
-                  <Button type="submit" disabled={storageError || saving} className={primaryButton}>
-                    {saving ? "Đang lưu…" : editing ? "Lưu thay đổi" : "Lưu món ăn"}
-                  </Button>
-                  {editing && <Button type="button" variant="outline" className="h-10" onClick={() => changeForm(null)}>Hủy chỉnh sửa</Button>}
-                  {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-red-800" : "text-[#34513d]"}>{feedback.text}</p>}
-                </div>
-              </form>
-            </CardContent>
+              </CardContent>
+            </form>
           </Card>
         </section>
 
@@ -362,12 +462,16 @@ export default function RecipeNotebook() {
             <h2 id="list-title" ref={listTitle} tabIndex={-1} className="font-serif text-3xl tracking-tight">Món đã lưu</h2>
             <span className="rounded-full bg-[#e6ecde] px-3 py-1 text-sm font-medium text-[#34513d]">{total} món</span>
           </div>
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
             <label className="relative">
               <span className="sr-only">Tìm theo tên món</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#5c695e]" aria-hidden="true" />
               <input type="search" className={field + " pl-9"} placeholder="Tìm theo tên món" value={query} onChange={(event) => setQuery(event.target.value)} />
             </label>
+            <select aria-label="Lọc theo loại món" className={field} value={dishType} onChange={(event) => setDishType(event.target.value)}>
+              <option value="">Mọi loại món</option>
+              {filterDishTypes.map((item) => <option key={item}>{item}</option>)}
+            </select>
             <select aria-label="Lọc theo cách chế biến" className={field} value={category} onChange={(event) => setCategory(event.target.value)}>
               <option value="">Mọi cách chế biến</option>
               {filterCategories.map((item) => <option key={item}>{item}</option>)}
@@ -397,7 +501,7 @@ export default function RecipeNotebook() {
 
           {storageError ? (
             <p role="alert" className="rounded-xl bg-white p-5 text-sm text-red-800">Không thể tải danh sách món ăn từ cơ sở dữ liệu.</p>
-          ) : loading ? (
+          ) : loading && dishes.length === 0 ? (
             <p role="status" className="rounded-xl border border-dashed border-[#c6cfc0] bg-[#fbfcf6] px-5 py-12 text-center text-sm text-[#5c695e]">
               Đang tải món đã lưu…
             </p>
@@ -406,8 +510,8 @@ export default function RecipeNotebook() {
               <span className="grid size-14 place-items-center rounded-full bg-[#e8eee1] text-[#34513d]">
                 <ChefHat className="size-7" aria-hidden="true" />
               </span>
-              <h3 className="font-semibold">{total || debouncedQuery || category ? "Không tìm thấy món phù hợp" : "Chưa có món ăn nào"}</h3>
-              <p className="max-w-xs text-sm text-[#5c695e]">{total || debouncedQuery || category ? "Thử đổi từ khóa hoặc chọn cách chế biến khác." : "Điền biểu mẫu để lưu món ăn đầu tiên."}</p>
+              <h3 className="font-semibold">{hasActiveFilters ? "Không tìm thấy món phù hợp" : "Chưa có món ăn nào"}</h3>
+              <p className="max-w-xs text-sm text-[#5c695e]">{hasActiveFilters ? "Thử đổi từ khóa, loại món hoặc cách chế biến." : "Điền biểu mẫu để lưu món ăn đầu tiên."}</p>
             </div>
           ) : (
             <ul className="grid gap-3">
@@ -427,7 +531,10 @@ export default function RecipeNotebook() {
                       <div className="min-w-0">
                         <h3 className="break-words font-semibold">{dish.name}</h3>
                         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[#5c695e]">
-                          <span className="rounded-full bg-[#e8eee1] px-2 py-0.5 text-[#34513d]">{dish.category}</span>
+                          {dish.dishType && (
+                            <span className="rounded-full bg-[#e8eee1] px-2 py-0.5 text-[#34513d]">{dish.dishType}</span>
+                          )}
+                          <span className="rounded-full bg-[#f0f3ea] px-2 py-0.5 text-[#34513d]">{dish.category}</span>
                           {dish.minutes && <span className="inline-flex items-center gap-1"><Clock className="size-3.5" aria-hidden="true" />{dish.minutes} phút</span>}
                           {Array.isArray(dish.ingredients) && <span className="inline-flex items-center gap-1"><Users className="size-3.5" aria-hidden="true" />Gốc {recipeServings(dish)} người</span>}
                           {typeof dish.ingredients === "string" && dish.servings && <span className="inline-flex items-center gap-1"><Users className="size-3.5" aria-hidden="true" />{dish.servings} người</span>}
@@ -443,10 +550,7 @@ export default function RecipeNotebook() {
                         </Button>
                       </div>
                       {Array.isArray(dish.ingredients) && dish.ingredients.length > 0 && (
-                        <IngredientCalculator key={recipeServings(dish)} ingredients={dish.ingredients} baseServings={recipeServings(dish)} />
-                      )}
-                      {Array.isArray(dish.semiFinished) && dish.semiFinished.length > 0 && Array.isArray(dish.ingredients) && (
-                        <SemiFinishedViewer items={dish.semiFinished} ingredients={dish.ingredients} />
+                        <DishScaledAmounts key={dish.id} dish={dish} />
                       )}
                       {(typeof dish.ingredients === "string" ? dish.ingredients : dish.previousIngredients) && (
                         <div>

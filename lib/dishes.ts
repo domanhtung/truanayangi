@@ -21,6 +21,7 @@ export type FetchDishesPageOptions = {
   pageSize?: number;
   q?: string;
   category?: string;
+  dishType?: string;
 };
 
 type StoreSnapshot = {
@@ -95,6 +96,7 @@ export async function fetchDishesPage(options: FetchDishesPageOptions = {}): Pro
   params.set("pageSize", String(options.pageSize ?? 10));
   if (options.q?.trim()) params.set("q", options.q.trim());
   if (options.category?.trim()) params.set("category", options.category.trim());
+  if (options.dishType?.trim()) params.set("dishType", options.dishType.trim());
 
   const response = await fetch(`/api/dishes?${params.toString()}`, { cache: "no-store" });
   if (!response.ok) {

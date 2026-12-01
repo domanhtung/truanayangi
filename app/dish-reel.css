@@ -75,16 +75,16 @@
 
 .dish-reel-filters {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
   gap: .75rem;
   padding: 0 clamp(.9rem, 3vw, 1.65rem) 1rem;
   border-bottom: 1px solid #3f4d3a;
 }
 
-@media (min-width: 640px) {
+@media (max-width: 639px) {
   .dish-reel-filters {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-    align-items: end;
-    gap: .85rem 1rem;
+    grid-template-columns: 1fr;
   }
 }
 

@@ -241,15 +241,32 @@ export function IngredientEditor({ rows, onChange, previousIngredients }: Editor
   );
 }
 
-export function IngredientCalculator({ ingredients, baseServings }: { ingredients: Ingredient[]; baseServings: number }) {
-  const [people, setPeople] = useState(String(baseServings));
+export function formatScaledAmount(amount: string, unit: string, factor: number) {
+  if (!amount) return "";
+  const scaled = Number(amount) * factor;
+  if (!Number.isFinite(scaled)) return "";
+  return [measurement.format(Math.round(scaled)), unit].filter(Boolean).join(" ");
+}
+
+export function IngredientCalculator({
+  ingredients,
+  baseServings,
+  people: controlledPeople,
+  onPeopleChange,
+  showPeopleControl = true,
+}: {
+  ingredients: Ingredient[];
+  baseServings: number;
+  people?: string;
+  onPeopleChange?: (value: string) => void;
+  showPeopleControl?: boolean;
+}) {
+  const [internalPeople, setInternalPeople] = useState(String(baseServings));
+  const people = controlledPeople ?? internalPeople;
+  const setPeople = onPeopleChange ?? setInternalPeople;
   const count = Number(people);
   const validCount = Number.isSafeInteger(count) && count > 0;
   const factor = count / baseServings;
-
-  function scaledAmount(amount: string, unit: string) {
-    return amount ? [measurement.format(Number(amount) * factor), unit].filter(Boolean).join(" ") : "";
-  }
 
   return (
     <section className="grid gap-3">
@@ -258,10 +275,21 @@ export function IngredientCalculator({ ingredients, baseServings }: { ingredient
           <h4 className="font-semibold">Nguyên liệu</h4>
           <p className="text-xs text-[#5c695e]">Công thức gốc cho {baseServings} người</p>
         </div>
-        <label className={labelStyle}>
-          Số người ăn
-          <input type="number" min="1" step="1" required aria-invalid={!validCount} className={inputStyle + " w-24"} value={people} onChange={(event) => setPeople(event.target.value)} />
-        </label>
+        {showPeopleControl && (
+          <label className={labelStyle}>
+            Số người ăn
+            <input
+              type="number"
+              min="1"
+              step="1"
+              required
+              aria-invalid={!validCount}
+              className={inputStyle + " w-24"}
+              value={people}
+              onChange={(event) => setPeople(event.target.value)}
+            />
+          </label>
+        )}
       </div>
       {validCount ? (
         <ul className="grid divide-y divide-[#e8e9e0] rounded-lg border border-[#e8e9e0] bg-[#fbfcf6]">
@@ -269,7 +297,12 @@ export function IngredientCalculator({ ingredients, baseServings }: { ingredient
             <li key={ingredient.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-3 py-2">
               <span className="wrap-anywhere font-medium">{ingredient.name}</span>
               <span className="wrap-anywhere text-[#4d5d50]">
-                {[scaledAmount(ingredient.quantity, ingredient.unit), scaledAmount(ingredient.weight, ingredient.weightUnit)].filter(Boolean).join(" · ")}
+                {[
+                  formatScaledAmount(ingredient.quantity, ingredient.unit, factor),
+                  formatScaledAmount(ingredient.weight, ingredient.weightUnit, factor),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             </li>
           ))}
