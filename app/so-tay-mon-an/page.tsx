@@ -2,10 +2,11 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { BookOpen, ChefHat, ChevronDown, ChevronLeft, ChevronRight, Clock, Plus, Search, Trash2, Users } from "lucide-react";
+import { BookOpen, CalendarDays, ChefHat, ChevronDown, ChevronLeft, ChevronRight, Clock, Plus, Search, Trash2, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { deleteDishesFromServer, fetchDishes, fetchDishesPage, saveDishToServer, useDishes, type Dish } from "@/lib/dishes";
+import { addDishesToActiveTrip, useActiveHolidayTrip } from "@/lib/holiday-trips";
 import type { InstructionsEditorHandle } from "@/app/instructions-editor";
 import { Card, CardContent } from "@/components/ui/card";
 import { IngredientCalculator, IngredientEditor, emptyIngredient } from "@/app/ingredients";
@@ -74,6 +75,7 @@ function focusCancel(button: HTMLButtonElement | null) {
 
 export default function RecipeNotebook() {
   const { refresh } = useDishes();
+  const { trip: activeTrip } = useActiveHolidayTrip();
   const [dishes, setDishes] = useState<Dish[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -85,6 +87,7 @@ export default function RecipeNotebook() {
   const [formRevision, setFormRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [addingToTrip, setAddingToTrip] = useState(false);
   const instructionsEditor = useRef<InstructionsEditorHandle>(null);
   const [ingredientRows, setIngredientRows] = useState(() => [emptyIngredient()]);
   const [semiFinishedItems, setSemiFinishedItems] = useState<SemiFinishedItem[]>([]);
@@ -181,6 +184,35 @@ export default function RecipeNotebook() {
   function cancelDeletion() {
     setPendingDeletion([]);
     deleteTrigger.current?.focus();
+  }
+
+  async function addSelectedToActiveTrip() {
+    if (!selectedDishes.length || addingToTrip) return;
+    if (!activeTrip) {
+      setDeleteFeedback({ text: "Chưa có kỳ nghỉ đang mở. Hãy tạo hoặc mở một kỳ ở trang Kỳ nghỉ.", error: true });
+      return;
+    }
+
+    setAddingToTrip(true);
+    setDeleteFeedback(null);
+    try {
+      const result = await addDishesToActiveTrip(selectedDishes.map((dish) => dish.id));
+      const parts = [
+        result.added ? `Đã thêm ${result.added} món vào “${result.trip.name}”.` : null,
+        result.alreadyPresent ? `${result.alreadyPresent} món đã có sẵn.` : null,
+      ].filter(Boolean);
+      setDeleteFeedback({
+        text: parts.join(" ") || `Không có món mới để thêm vào “${result.trip.name}”.`,
+      });
+      setSelectedIds([]);
+    } catch (error) {
+      setDeleteFeedback({
+        text: error instanceof Error ? error.message : "Không thể thêm món vào kỳ nghỉ.",
+        error: true,
+      });
+    } finally {
+      setAddingToTrip(false);
+    }
   }
 
   async function confirmDeletion() {
@@ -487,10 +519,26 @@ export default function RecipeNotebook() {
               >
                 {allVisibleSelected ? "Bỏ chọn tất cả" : "Chọn tất cả món đang hiển thị"}
               </Button>
-              <Button type="button" variant="destructive" disabled={!selectedDishes.length} onClick={(event) => requestDeletion(selectedDishes, event.currentTarget)}>
-                <Trash2 aria-hidden="true" />
-                {selectedDishes.length ? `Xóa ${selectedDishes.length} món` : "Xóa món đã chọn"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!selectedDishes.length || !activeTrip || addingToTrip}
+                  title={activeTrip ? `Thêm vào “${activeTrip.name}”` : "Chưa có kỳ nghỉ đang mở"}
+                  onClick={() => void addSelectedToActiveTrip()}
+                >
+                  <CalendarDays aria-hidden="true" />
+                  {addingToTrip
+                    ? "Đang thêm…"
+                    : activeTrip
+                      ? (selectedDishes.length ? `Thêm ${selectedDishes.length} món vào kỳ nghỉ` : "Thêm vào kỳ nghỉ")
+                      : "Thêm vào kỳ nghỉ"}
+                </Button>
+                <Button type="button" variant="destructive" disabled={!selectedDishes.length} onClick={(event) => requestDeletion(selectedDishes, event.currentTarget)}>
+                  <Trash2 aria-hidden="true" />
+                  {selectedDishes.length ? `Xóa ${selectedDishes.length} món` : "Xóa món đã chọn"}
+                </Button>
+              </div>
             </div>
           )}
           {deleteFeedback && (

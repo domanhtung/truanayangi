@@ -81,18 +81,39 @@ export async function fetchTripDishes(tripId: string): Promise<HolidayTripDish[]
 }
 
 export async function addDishToActiveTrip(dishId: string): Promise<{ added: boolean; trip: HolidayTrip }> {
+  const result = await addDishesToActiveTrip([dishId]);
+  return { added: result.added > 0, trip: result.trip };
+}
+
+export async function addDishesToActiveTrip(dishIds: string[]): Promise<{
+  trip: HolidayTrip;
+  added: number;
+  alreadyPresent: number;
+}> {
+  const uniqueIds = [...new Set(dishIds.filter(Boolean))];
+  if (!uniqueIds.length) throw new Error("Chưa chọn món để thêm.");
+
   const trip = await fetchActiveHolidayTrip();
   if (!trip) throw new Error("Chưa có kỳ nghỉ đang mở.");
-  const response = await fetch(`/api/holiday-trips/${trip.id}/dishes`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dishId }),
-  });
-  if (!response.ok) throw new Error(await readError(response, "Không thể thêm món vào kỳ nghỉ."));
-  const data = (await response.json()) as { added: boolean };
+
+  let added = 0;
+  let alreadyPresent = 0;
+
+  for (const dishId of uniqueIds) {
+    const response = await fetch(`/api/holiday-trips/${trip.id}/dishes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dishId }),
+    });
+    if (!response.ok) throw new Error(await readError(response, "Không thể thêm món vào kỳ nghỉ."));
+    const data = (await response.json()) as { added: boolean };
+    if (data.added) added += 1;
+    else alreadyPresent += 1;
+  }
+
   await refreshHolidayTripCaches(trip.id);
   const refreshed = await fetchActiveHolidayTrip();
-  return { added: data.added, trip: refreshed ?? trip };
+  return { trip: refreshed ?? trip, added, alreadyPresent };
 }
 
 export async function removeDishFromTrip(tripId: string, dishId: string): Promise<void> {
