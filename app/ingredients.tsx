@@ -12,8 +12,10 @@ export type Ingredient = {
   quantity: string;
   unit: string;
   weight: string;
-  weightUnit: "g" | "kg" | "mg";
+  weightUnit: "g" | "kg" | "mg" | "ml" | "l";
 };
+
+export const WEIGHT_UNITS = ["g", "kg", "mg", "ml", "l"] as const;
 
 export function emptyIngredient(id = "first-ingredient"): Ingredient {
   return { id, name: "", quantity: "", unit: "", weight: "", weightUnit: "g" };
@@ -209,9 +211,9 @@ export function IngredientEditor({ rows, onChange, previousIngredients }: Editor
                         value={row.weightUnit}
                         onChange={(event) => update(row.id, { weightUnit: event.target.value as Ingredient["weightUnit"] })}
                       >
-                        <option value="g">g</option>
-                        <option value="kg">kg</option>
-                        <option value="mg">mg</option>
+                        {WEIGHT_UNITS.map((unit) => (
+                          <option key={unit} value={unit}>{unit}</option>
+                        ))}
                       </select>
                     </label>
                   </div>

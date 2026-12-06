@@ -4,7 +4,7 @@ export type DishIngredient = {
   quantity: string;
   unit: string;
   weight: string;
-  weightUnit: "g" | "kg" | "mg";
+  weightUnit: "g" | "kg" | "mg" | "ml" | "l";
 };
 
 export type InstructionsContent = string | Record<string, unknown>;
