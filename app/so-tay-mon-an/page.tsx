@@ -336,7 +336,8 @@ export default function RecipeNotebook() {
       notes: value("notes"),
     };
 
-    const validCategory = categories.includes(dish.category) || dish.category === editing?.category;
+    const validCategory = categories.includes(dish.category as (typeof categories)[number])
+      || dish.category === editing?.category;
     const validDishType = dishTypes.includes(dish.dishType as (typeof dishTypes)[number])
       || dish.dishType === editing?.dishType;
     if (!dish.name || !validCategory || !dish.dishType || !validDishType) {
@@ -443,7 +444,7 @@ export default function RecipeNotebook() {
                   Cách chế biến *
                   <select name="category" className={field} defaultValue={editing?.category ?? ""} required>
                     <option value="" disabled>Chọn cách chế biến</option>
-                    {editing?.category && !categories.includes(editing.category) && (
+                    {editing?.category && !categories.includes(editing.category as (typeof categories)[number]) && (
                       <option value={editing.category}>{editing.category} (danh mục cũ)</option>
                     )}
                     {categories.map((item) => <option key={item}>{item}</option>)}
